@@ -125,8 +125,8 @@ sbUrl.getSearchUrl = (projectName, url) => {
   return sbUrl.BASE_URL + projectName + '/search/page?q=' + encodeURIComponent(url);
 }
 
-sbUrl.getUserUrl = projectName => {
-  return sbUrl.BASE_URL + 'api/pages/' + projectName + '/user';
+sbUrl.getLoginUserUrl = () => {
+  return sbUrl.BASE_URL + 'api/users/me';
 }
 
 sbUrl.getProjectUrl = projectName => {
