@@ -127,6 +127,7 @@ async function loadPage(url, activate=true) {
   mainWindow.webContents.send('add-page', view.webContents.id, sbUrl.toTitle(url), activate);
   const page = await fetchPageData(url);
   if (page && page.id && page.persistent) {
+    await ensureLoginUser();
     saveHistory(url, page);
     await beforeUpdate(url, page);
   }
@@ -221,18 +222,13 @@ function handleLinkEvent(view) {
   view.webContents.on('did-navigate-in-page', async (e, url) => {
     const page = await fetchPageData(url);
     if (page && page.id && page.persistent) {
+      await ensureLoginUser();
       saveHistory(url, page);
       await beforeUpdate(url, page);
     }
     const projectPage = sbUrl.takeProjectPage(url);
     if (!projectPage.project) {
       return;
-    }
-    if (!loginUser) {
-      const user = await fetchProjectUser(projectPage.project);
-      if (user) {
-        loginUser = user;
-      }
     }
     updateProjects(projectPage.project);
   });
@@ -1043,7 +1039,7 @@ ipcMain.handle('get-projects', async () => {
 });
 
 ipcMain.handle('get-user', async () => {
-  return loginUser;
+  return await ensureLoginUser();
 });
 
 ipcMain.handle('copy-to-clipboard', async (e, text) => {
@@ -1111,8 +1107,8 @@ function inFavs(url) {
 }
 
 function saveHistory(url, page) {
-  const author = page.user.id === loginUser.id;
-  const found = page.users.find(item => item.id === loginUser.id);
+  const author = !!loginUser && page.user.id === loginUser.id;
+  const found = loginUser && page.users.find(item => item.id === loginUser.id);
   const contributed = found ? true: false; // Are 'users' a rename of 'collaborators' ?
   const projectPage = sbUrl.takeProjectPage(url);
   const addItem = {
@@ -1135,14 +1131,9 @@ function saveHistory(url, page) {
 }
 
 async function beforeUpdate(url, page) {
-  if (!loginUser) {
-    const user = await fetchProjectUser(projectPage.project);
-    if (user) {
-      loginUser = user;
-    }
-  }
-  const author = page.user.id === loginUser.id;
-  const found = page.users.find(item => item.id === loginUser.id);
+  await ensureLoginUser();
+  const author = !!loginUser && page.user.id === loginUser.id;
+  const found = loginUser && page.users.find(item => item.id === loginUser.id);
   const contributed = found ? true: false;
   updateInfo.set(page.id, { url: url, title: page.title, updated: page.updated, author: author, contributed: contributed });
 }
@@ -1154,8 +1145,9 @@ async function afterUpdate(currentURL, event) {
   const before = updateInfo.get(after.id);
   if (after.updated > before.updated) {
     const projectPage = sbUrl.takeProjectPage(currentURL);
-    const author = after.user.id === loginUser.id;
-    const found = after.users.find(item => item.id === loginUser.id);
+    await ensureLoginUser();
+    const author = !!loginUser && after.user.id === loginUser.id;
+    const found = loginUser && after.users.find(item => item.id === loginUser.id);
     const contributed = found ? true: false;
     const addItem = {
       project: projectPage.project,
@@ -1248,62 +1240,38 @@ async function fetchProjectMembers(projectName, sid) {
   return Array.isArray(data?.users) ? data.users : [];
 }
 
-async function fetchProjectUser(projectName) {
-  const defaultUser = { id: '', name: '', displayName: '' };
-  
+// Returns the logged-in user, or undefined for guests and on failure so the caller retries later.
+async function fetchLoginUser() {
   try {
     const sid = await getSid();
     if (!sid) {
-      console.error('Failed to get session ID');
-      return defaultUser;
+      return undefined;
     }
-
-    // Fetch user information
-    const userUrl = sbUrl.getUserUrl(projectName);
-    const userRes = await fetch(userUrl, { headers: { cookie: sid } });
-    
-    if (userRes.status !== 200) {
-      console.error(`Failed to fetch user info: ${userRes.status}`);
-      return defaultUser;
+    const res = await fetch(sbUrl.getLoginUserUrl(), { headers: { cookie: sid } });
+    if (res.status !== 200) {
+      console.error(`Failed to fetch login user: ${res.status}`);
+      return undefined;
     }
-
-    const userData = await userRes.json();
-    if (!userData?.user?.id) {
-      console.error('Invalid user data structure');
-      return defaultUser;
+    const data = await res.json();
+    if (data.isGuest || !data.id) {
+      return undefined;
     }
-
-    // Fetch project information
-    const projectUrl = sbUrl.getProjectUrl(projectName);
-    const projectRes = await fetch(projectUrl, { headers: { cookie: sid } });
-    
-    if (projectRes.status !== 200) {
-      console.error(`Failed to fetch project info: ${projectRes.status}`);
-      return defaultUser;
-    }
-
-    const projectData = await projectRes.json();
-    if (!projectData?.users || !Array.isArray(projectData.users)) {
-      console.error('Invalid project data structure');
-      return defaultUser;
-    }
-
-    // Find the user in project members
-    const matchedUser = projectData.users.find(user => user.id === userData.user.id);
-    if (!matchedUser) {
-      console.error(`User ${userData.user.id} not found in project members`);
-      return defaultUser;
-    }
-
     return {
-      id: matchedUser.id || '',
-      name: matchedUser.name || '',
-      displayName: matchedUser.displayName || ''
+      id: data.id,
+      name: data.name || '',
+      displayName: data.displayName || data.name || ''
     };
   } catch (error) {
-    console.error('Error in fetchProjectUser:', error);
-    return defaultUser;
+    console.error('Error in fetchLoginUser:', error);
+    return undefined;
   }
+}
+
+async function ensureLoginUser() {
+  if (!loginUser) {
+    loginUser = await fetchLoginUser();
+  }
+  return loginUser;
 }
 
 async function getSid() {
