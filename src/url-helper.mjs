@@ -107,8 +107,14 @@ sbUrl.decodeTitle = path => {
   return decodeURIComponent(path).replace(/_/g, ' ');
 }
 
+// The legacy endpoint api/pages/:project/:title returns 404 since December 2026.
+// See https://scrapbox.io/help-jp/API
 sbUrl.pageApi = (projectName, page) => {
-  return sbUrl.BASE_URL + 'api/pages/' + projectName + '/' + page;
+  return sbUrl.BASE_URL + 'api/pages/v2/' + projectName + '/' + page;
+}
+
+sbUrl.projectNameFromPageApi = url => {
+  return url.match(/api\/pages\/(?:v2\/)?([^/?#]+)/)?.[1];
 }
 
 sbUrl.pagesApi = projectName => {
