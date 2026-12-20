@@ -66,6 +66,5 @@ jobs:
           dist/*.deb
           dist/*.AppImage
           dist/*.dmg
-          dist/*.zip
         prerelease: true
         draft: true
