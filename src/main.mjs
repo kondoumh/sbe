@@ -1220,7 +1220,7 @@ async function fetchPageInfo(url) {
   if (res.status === 200) {
     data = await res.json();
     // Page API no longer embeds displayName on user/users; resolve it from the project member list.
-    const projectName = url.split('api/pages/')[1]?.split('/')[0];
+    const projectName = sbUrl.projectNameFromPageApi(url);
     if (projectName) {
       const members = await fetchProjectMembers(projectName, sid);
       const displayNameOf = id => members.find(member => member.id === id)?.displayName || '';
